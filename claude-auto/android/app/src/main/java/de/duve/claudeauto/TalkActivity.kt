@@ -162,7 +162,7 @@ class TalkActivity : Activity() {
         })
         dock.addView(autoRow)
         root.addView(dock)
-        setContentView(root)
+        setContentView(root.padForSystemBars())
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT), 1)

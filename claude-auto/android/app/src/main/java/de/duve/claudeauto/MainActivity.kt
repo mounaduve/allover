@@ -250,7 +250,7 @@ class MainActivity : Activity() {
         more.addView(adv)
         col.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
-        setContentView(ScrollView(this).apply {
+        setContentView(ScrollView(this).padForSystemBars().let { it as ScrollView }.apply {
             setBackgroundColor(C.IVORY)
             addView(col, ViewGroup.LayoutParams(-1, -2))
         })
