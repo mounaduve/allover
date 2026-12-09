@@ -133,13 +133,8 @@ class PhoneRecorder(
         } finally {
             runCatching { rec.stop() }
             rec.release()
-            if (useSco) audio.clearCommunicationDevice()
-            // Auto ausdrücklich von Freisprechen zurück auf Musik schalten – sonst bleibt die Musik manchmal stumm
-            if (audio.mode != AudioManager.MODE_NORMAL) {
-                Hub.log("Ton: nach Aufnahme noch ${modeName(audio.mode)}, schalte zurück auf Musik")
-                runCatching { audio.mode = AudioManager.MODE_NORMAL }
-            }
-            Hub.log("Ton nach Aufnahme: ${audioState(audio)}")
+            // Auto ausdrücklich von Freisprechen zurück auf Musik schalten – sonst bleibt es im „Telefonat“ und alles ist stumm
+            releaseSco(audio, "nach Aufnahme")
         }
         return out.toByteArray()
     }
@@ -158,6 +153,26 @@ internal fun modeName(m: Int) = when (m) {
 /** Kurzer Zustand fürs Protokoll: Modus, Freisprech-Gerät, ob gerade Musik läuft. */
 internal fun audioState(audio: AudioManager): String =
     "Modus ${modeName(audio.mode)}, Freisprechgerät ${audio.communicationDevice?.productName ?: "keins"}, Musik aktiv ${audio.isMusicActive}"
+
+/**
+ * Freisprechverbindung zum Auto sicher schließen. clearCommunicationDevice allein reicht nicht immer:
+ * Das Auto zeigt dann weiter das Telefonsymbol und spielt keine Medien mehr ab. Darum mehrfach und nachprüfen.
+ */
+@Suppress("DEPRECATION")
+internal fun releaseSco(audio: AudioManager, wann: String) {
+    fun hangs() = audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+        audio.mode != AudioManager.MODE_NORMAL || audio.isBluetoothScoOn
+    if (!hangs()) { Hub.log("Ton $wann: ${audioState(audio)}"); return }
+    for (attempt in 1..5) {
+        runCatching { audio.clearCommunicationDevice() }
+        runCatching { audio.stopBluetoothSco() }
+        runCatching { audio.isBluetoothScoOn = false }
+        runCatching { audio.mode = AudioManager.MODE_NORMAL }
+        Thread.sleep(200L * attempt)
+        if (!hangs()) { Hub.log("Ton $wann: Freisprechen beendet (Versuch $attempt), ${audioState(audio)}"); return }
+    }
+    Hub.log("Ton $wann: Freisprechen hängt weiter! ${audioState(audio)}")
+}
 
 /** Piepton, der den Ton danach wieder freigibt (eigener Tongeber je Ton, danach weggeräumt). */
 object Beep {
@@ -335,7 +350,7 @@ class Speaker(private val context: Context) {
         speaking = true
         val got = audio?.requestAudioFocus(focus)
         if (got != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) Hub.log("Ton: Vorlesen bekommt den Ton nicht ($got)")
-        audio?.let { if (it.mode != AudioManager.MODE_NORMAL) Hub.log("Ton vor Vorlesen: ${audioState(it)}") }
+        audio?.let { releaseSco(it, "vor Vorlesen") }
         try {
             for ((i, fut) in files.withIndex()) {
                 if (gen != generation) break
