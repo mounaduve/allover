@@ -34,7 +34,8 @@ jobs:
           AUTO_KEYSTORE_PASSWORD: ${{ secrets.AUTO_KEYSTORE_PASSWORD }}
         run: gradle -p claude-auto/android :app:assembleRelease :app:bundleRelease --no-daemon
       - name: APK bereitstellen
-        run: cp claude-auto/android/app/build/outputs/apk/release/app-release.apk claude-auto.apk
+        run: |
+          cp claude-auto/android/app/build/outputs/apk/release/app-release.apk claude-auto.apk
           cp claude-auto/android/app/build/outputs/bundle/release/app-release.aab claude-auto.aab
       - uses: actions/upload-artifact@v4
         with:
