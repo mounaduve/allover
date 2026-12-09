@@ -260,8 +260,9 @@ class Stt(private val prefs: Prefs, context: android.content.Context) {
 
         /** Vom Aufnahme-Thread mit jedem neuen Audioblock aufgerufen. */
         fun feed(b: ByteArray, n: Int) {
-            mac?.feed(b, n)
             buf.write(b, 0, n)
+            // Mit dem Mac läuft Google nicht mehr nebenher (lieferte nie Text, störte aber den Ton) – nur noch als Ersatz am Ende
+            if (mac != null) { mac.feed(b, n); return }
             if (useEleven || buf.size() <= GoogleStt.MAX_CHUNK) return
             val all = buf.toByteArray()
             val cut = GoogleStt.cutPoint(all)
@@ -280,9 +281,9 @@ class Stt(private val prefs: Prefs, context: android.content.Context) {
         /** Nach dem Ende der Aufnahme: Rest erkennen und alles zusammensetzen. Blockiert. */
         fun finish(): String {
             if (useEleven) return eleven(buf.toByteArray())
+            // Whisper auf dem Mac; nur wenn der nichts liefert, erkennt Google die ganze Aufnahme
+            if (mac != null) return mac.finish() ?: google(buf.toByteArray())
             if (buf.size() > 0) submit(buf.toByteArray())
-            // Whisper auf dem Mac zuerst; Google läuft nebenher und springt ein, wenn der Mac nicht liefert
-            mac?.finish()?.let { return it }
             val results = parts.map { it.get() }
             val text = results.mapNotNull { it.getOrNull() }.filter { it.isNotBlank() }.joinToString(" ").trim()
             if (text.isBlank()) results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }

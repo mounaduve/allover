@@ -134,11 +134,41 @@ class PhoneRecorder(
             runCatching { rec.stop() }
             rec.release()
             if (useSco) audio.clearCommunicationDevice()
+            // Auto ausdrücklich von Freisprechen zurück auf Musik schalten – sonst bleibt die Musik manchmal stumm
+            if (audio.mode != AudioManager.MODE_NORMAL) {
+                Hub.log("Ton: nach Aufnahme noch ${modeName(audio.mode)}, schalte zurück auf Musik")
+                runCatching { audio.mode = AudioManager.MODE_NORMAL }
+            }
+            Hub.log("Ton nach Aufnahme: ${audioState(audio)}")
         }
         return out.toByteArray()
     }
 
     companion object { const val RATE = 16000 }
+}
+
+internal fun modeName(m: Int) = when (m) {
+    AudioManager.MODE_NORMAL -> "Musik"
+    AudioManager.MODE_IN_COMMUNICATION -> "Freisprechen"
+    AudioManager.MODE_IN_CALL -> "Telefonat"
+    AudioManager.MODE_RINGTONE -> "Klingeln"
+    else -> "Modus $m"
+}
+
+/** Kurzer Zustand fürs Protokoll: Modus, Freisprech-Gerät, ob gerade Musik läuft. */
+internal fun audioState(audio: AudioManager): String =
+    "Modus ${modeName(audio.mode)}, Freisprechgerät ${audio.communicationDevice?.productName ?: "keins"}, Musik aktiv ${audio.isMusicActive}"
+
+/** Piepton, der den Ton danach wieder freigibt (eigener Tongeber je Ton, danach weggeräumt). */
+object Beep {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun play(tone: Int = android.media.ToneGenerator.TONE_PROP_BEEP, ms: Int = 150, double: Boolean = false) {
+        val g = runCatching { android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() ?: return
+        g.startTone(tone, ms)
+        val gap = ms + 70
+        if (double) main.postDelayed({ runCatching { g.startTone(tone, ms) } }, gap.toLong())
+        main.postDelayed({ runCatching { g.release() } }, (if (double) gap + ms else ms) + 300L)
+    }
 }
 
 internal fun rms(b: ByteArray, n: Int): Double {
@@ -165,7 +195,9 @@ class Speaker(private val context: Context) {
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(attrs).build()
+        .setAudioAttributes(attrs)
+        .setOnAudioFocusChangeListener { if (it < 0) Hub.log("Ton: Vorlesen hat den Ton verloren ($it)") }
+        .build()
     @Volatile private var ready = false
     private val readyLatch = java.util.concurrent.CountDownLatch(1)
     private val synthDone = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
@@ -301,7 +333,9 @@ class Speaker(private val context: Context) {
         index = 0
         paused = false
         speaking = true
-        audio?.requestAudioFocus(focus)
+        val got = audio?.requestAudioFocus(focus)
+        if (got != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) Hub.log("Ton: Vorlesen bekommt den Ton nicht ($got)")
+        audio?.let { if (it.mode != AudioManager.MODE_NORMAL) Hub.log("Ton vor Vorlesen: ${audioState(it)}") }
         try {
             for ((i, fut) in files.withIndex()) {
                 if (gen != generation) break
@@ -335,6 +369,7 @@ class Speaker(private val context: Context) {
             if (gen == generation) {
                 speaking = false; paused = false; durations = emptyList(); index = 0
                 audio?.abandonAudioFocusRequest(focus)
+                audio?.let { Hub.log("Ton nach Vorlesen: ${audioState(it)}") }
                 Hub.changed()
             }
         }

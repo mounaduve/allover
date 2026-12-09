@@ -59,7 +59,6 @@ class TalkActivity : Activity() {
     private var shownReplyId = 0L
     private var lastReplay: View? = null
 
-    private val tones by lazy { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }
     private val listener = { updateUi() }
     private val ticker = object : Runnable {
         override fun run() { updateProgress(); main.postDelayed(this, 250) }
@@ -329,7 +328,7 @@ class TalkActivity : Activity() {
     private fun pauseTalk(msg: String, say: Boolean = false) {
         state = State.IDLE
         note = msg
-        tones.startTone(ToneGenerator.TONE_PROP_NACK, 200)
+        Beep.play(ToneGenerator.TONE_PROP_NACK, 200)
         updateUi()
         // Fehler laut sagen – sonst merkt Mouna beim Fahren nicht, dass nichts angekommen ist
         if (say) main.postDelayed({ Hub.speaker.speak(msg) }, 300)
@@ -348,8 +347,7 @@ class TalkActivity : Activity() {
     private fun ui(t: Int, block: () -> Unit) = runOnUiThread { if (t == turn) block() }
 
     private fun beep(double: Boolean = false) {
-        tones.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
-        if (double) main.postDelayed({ tones.startTone(ToneGenerator.TONE_PROP_BEEP, 150) }, 220)
+        Beep.play(double = double)
     }
 
     // ---------- Verlauf ----------

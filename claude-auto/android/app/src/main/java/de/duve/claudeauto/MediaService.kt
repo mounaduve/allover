@@ -271,11 +271,7 @@ class MediaService : MediaBrowserServiceCompat() {
         }, 250)
     }
 
-    private val tones by lazy { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 90) }
-    private fun beep(double: Boolean = false) {
-        tones.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 150)
-        if (double) main.postDelayed({ tones.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 150) }, 220)
-    }
+    private fun beep(double: Boolean = false) = Beep.play(double = double)
 
     /** Fertig: Aufnahme beenden (danach wird erkannt und gesendet), mit Doppelton als Bestätigung. */
     private fun finishRecording() {
