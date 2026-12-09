@@ -18,8 +18,22 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <!-- Vorlagen-App (AutoService) ist abgeschaltet: Android Auto 17.9 lässt seitlich installierte
-             Vorlagen-Apps nicht zu. Läuft stattdessen als Musik-App (MediaService). -->
+        <!-- Vorlagen-App (AutoService) wieder an (09.12.): nimmt über das Mikrofon von Android Auto auf,
+             ohne Freisprechen. Seitlich installiert lehnte Android Auto 17.9 sie ab; Test mit Installation
+             als Play-Store-App (pm install -i com.android.vending). Die Musik-App bleibt daneben. -->
+        <!-- CarAudioRecord braucht Car API Level 5 -->
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="5" />
+        <service
+            android:name=".AutoService"
+            android:exported="true"
+            android:label="Claude Mikro">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
         <service
             android:name=".MediaService"
             android:exported="true"
