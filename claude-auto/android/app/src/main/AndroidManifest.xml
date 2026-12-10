@@ -30,7 +30,7 @@
         <service
             android:name=".AutoService"
             android:exported="true"
-            android:label="Claude Mikro">
+            android:label="Claude">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
                 <category android:name="androidx.car.app.category.IOT" />
