@@ -72,6 +72,7 @@ class Recorder(
             runCatching { rec.stopRecording() }
             audio.abandonAudioFocusRequest(req)
             focus = null
+            releaseCallMode(audio, "nach Aufnahme")
         }
         return out.toByteArray()
     }
@@ -141,6 +142,17 @@ class PhoneRecorder(
     companion object { const val RATE = 16000 }
 }
 
+/**
+ * Gibt den Freisprech-Modus frei, falls die App ihn hält (Mouna 10.12.: danach ließ sich auch Spotify nicht mehr
+ * lauter/leiser stellen). setMode wirkt seit Android 12 nur für die eigene App – ein echtes Telefonat bleibt unberührt.
+ */
+internal fun releaseCallMode(audio: AudioManager, why: String) {
+    if (audio.mode != AudioManager.MODE_IN_COMMUNICATION) return
+    runCatching { audio.mode = AudioManager.MODE_NORMAL }
+    if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { audio.clearCommunicationDevice() }
+    Hub.log("Freisprechen freigegeben ($why) → ${modeName(audio.mode)}")
+}
+
 internal fun modeName(m: Int) = when (m) {
     AudioManager.MODE_NORMAL -> "Musik"
     AudioManager.MODE_IN_COMMUNICATION -> "Freisprechen"
@@ -190,8 +202,23 @@ class Speaker(private val context: Context) {
         .build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(attrs)
-        .setOnAudioFocusChangeListener { if (it < 0) Hub.log("Ton: Vorlesen hat den Ton verloren ($it)") }
+        // Sprache wird nicht leise weitergespielt: Ton weg = anhalten, Ton zurück = weiterlesen (Mouna 10.12.)
+        .setWillPauseWhenDucked(true)
+        .setOnAudioFocusChangeListener { onFocus(it) }
         .build()
+    @Volatile private var pausedByFocus = false
+
+    private fun onFocus(change: Int) {
+        if (change < 0) {
+            Hub.log("Ton: Vorlesen hat den Ton verloren ($change), angehalten")
+            if (speaking && !paused) { pausedByFocus = true; pause() }
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            if (pausedByFocus && paused) { Hub.log("Ton zurück, lese weiter"); pausedByFocus = false; resume() }
+        }
+    }
+
+    /** Sitzung, deren Antwort gerade vorgelesen wird (für den Pause-Knopf im Auto). */
+    @Volatile var owner: String? = null; private set
     @Volatile private var ready = false
     private val readyLatch = java.util.concurrent.CountDownLatch(1)
     private val synthDone = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
@@ -241,6 +268,10 @@ class Speaker(private val context: Context) {
     }
 
     init {
+        // Fehlerprotokoll: jeden Wechsel des Tonmodus mitschreiben, um das Hängen in „Freisprechen“ zu finden
+        if (android.os.Build.VERSION.SDK_INT >= 31) runCatching {
+            audio?.addOnModeChangedListener(context.mainExecutor) { m -> Hub.log("Tonmodus jetzt ${modeName(m)} (Vorlesen ${if (speaking) "läuft" else "aus"}, Aufnahme ${Hub.recording})") }
+        }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) { id?.let { synthDone.remove(it)?.countDown() } }
@@ -249,11 +280,14 @@ class Speaker(private val context: Context) {
     }
 
     /** Liest vor (hinter dem, was gerade läuft); `onDone` läuft, wenn alles fertig gesprochen ist. */
-    fun speak(raw: String, onDone: (() -> Unit)? = null) {
+    fun speak(raw: String, onDone: (() -> Unit)? = null) = speak(raw, null, onDone)
+
+    fun speak(raw: String, who: String?, onDone: (() -> Unit)? = null) {
         val text = cleanForSpeech(raw)
         val gen = generation
         worker.execute {
             if (gen != generation || text.isBlank()) return@execute
+            owner = who
             // Teile einzeln erzeugen und sofort abspielen – bei langen Antworten sonst minutenlang Stille
             val eleven = Hub.prefs.naturalVoice && Hub.prefs.elevenKey.isNotBlank() && !elevenBlocked
             val parts = splitSentences(text, if (eleven) 1500 else 1200)
@@ -360,9 +394,9 @@ class Speaker(private val context: Context) {
             // Was nicht mehr abgespielt wurde, aufräumen
             files.forEach { fut -> if (fut.isDone) runCatching { fut.get()?.delete() } else fut.cancel(false) }
             if (gen == generation) {
-                speaking = false; paused = false; durations = emptyList(); index = 0
+                speaking = false; paused = false; pausedByFocus = false; owner = null; durations = emptyList(); index = 0
                 audio?.abandonAudioFocusRequest(focus)
-                audio?.let { Hub.log("Ton nach Vorlesen: ${audioState(it)}") }
+                audio?.let { Hub.log("Ton nach Vorlesen: ${audioState(it)}"); releaseCallMode(it, "nach Vorlesen") }
                 Hub.changed()
             }
         }
@@ -371,6 +405,7 @@ class Speaker(private val context: Context) {
     /** Anhalten, ohne den Text zu verwerfen. */
     fun pause() {
         if (!speaking || paused) return
+        Hub.log("Vorlesen angehalten")
         paused = true
         runCatching { player?.pause() }
         Hub.changed()
@@ -379,7 +414,7 @@ class Speaker(private val context: Context) {
     /** An derselben Stelle weiterlesen. */
     fun resume() {
         if (!paused) return
-        paused = false
+        paused = false; pausedByFocus = false
         audio?.requestAudioFocus(focus)
         runCatching { player?.start() }
         Hub.changed()
@@ -407,7 +442,7 @@ class Speaker(private val context: Context) {
         synthDone.values.forEach { it.countDown() }; synthDone.clear()
         player?.let { p -> runCatching { p.stop() } }
         partDone?.countDown()
-        speaking = false; paused = false
+        speaking = false; paused = false; pausedByFocus = false; owner = null
         audio?.abandonAudioFocusRequest(focus); Hub.changed()
     }
 

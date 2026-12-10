@@ -115,6 +115,12 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     }.getOrDefault(6).also { Hub.log("Auto zeigt höchstens $it Zeilen, Car API $api") }
 
     private val playIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_play)).build() }
+    private val pauseIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_pause)).build() }
+    /** Diese Sitzung wird gerade vorgelesen (läuft, nicht angehalten). */
+    private fun playing(s: ChatSession) = Hub.speaker.speaking && !Hub.speaker.paused &&
+        (Hub.speaker.owner == s.id || hearing == s.id)
+    private fun pausedFor(s: ChatSession) = Hub.speaker.speaking && Hub.speaker.paused &&
+        (Hub.speaker.owner == s.id || hearing == s.id)
     private val closeIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_close)).build() }
     // Android Auto zeichnet Symbole nur als einfarbige Maske (oranger Kreis wurde zum weißen Punkt, Test 10.12.).
     // Darum reines Mikro-Symbol, eingefärbt mit der Akzentfarbe des Themes (CarColor.PRIMARY = Orange).
@@ -236,7 +242,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         when {
             // Zwei Knöpfe je Zeile gibt es ab Car API 8, einen ab 6
             api >= 8 -> {
-                r.addAction(Action.Builder().setIcon(playIcon).setOnClickListener { hear(s) }.build())
+                r.addAction(Action.Builder().setIcon(if (playing(s)) pauseIcon else playIcon).setOnClickListener { hear(s) }.build())
                 r.addAction(micAction(s))
                 r.setOnClickListener { open(s) }
             }
@@ -261,7 +267,9 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun hear(s: ChatSession) {
         if (phase == Phase.RECORDING) { toast("Erst fertig sprechen"); return }
-        if (hearing == s.id && Hub.speaker.speaking) { Hub.speaker.stop(); hearing = null; return }
+        // Läuft gerade diese Sitzung: anhalten; angehalten: weiterlesen (Mouna 10.12.: Play wird zu Pause)
+        if (playing(s)) { Hub.speaker.pause(); invalidate(); return }
+        if (pausedFor(s)) { Hub.speaker.resume(); invalidate(); return }
         Hub.speaker.stop()
         hearing = s.id
         val known = previews[s.id] ?: Hub.lastReply[s.id]
@@ -273,7 +281,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
                 if (hearing != s.id) return@post
                 if (r == null) { Hub.speaker.speak("Noch keine Antwort von ${s.name}."); return@post }
                 previews[s.id] = r
-                Hub.speaker.speak(r.text) { Hub.markHeard(s.id, r); post { if (hearing == s.id) hearing = null } }
+                Hub.speaker.speak(r.text, s.id) { Hub.markHeard(s.id, r); post { if (hearing == s.id) hearing = null } }
             }
         }
     }

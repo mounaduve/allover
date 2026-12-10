@@ -117,9 +117,11 @@ object Hub {
     @Volatile var recording = false
 
     /** Liest vor, sobald gerade niemand spricht (Aufnahme läuft = warten). */
-    fun speakWhenFree(text: String, onDone: (() -> Unit)? = null) {
-        if (recording) { main.postDelayed({ speakWhenFree(text, onDone) }, 500); return }
-        speaker.speak(text, onDone)
+    fun speakWhenFree(text: String, onDone: (() -> Unit)? = null) = speakWhenFree(text, null, onDone)
+
+    fun speakWhenFree(text: String, who: String?, onDone: (() -> Unit)? = null) {
+        if (recording) { main.postDelayed({ speakWhenFree(text, who, onDone) }, 500); return }
+        speaker.speak(text, who, onDone)
     }
 
     fun addListener(l: () -> Unit) { listeners += l }
@@ -166,7 +168,7 @@ object Hub {
                     // Mouna will direkt die Antwort hören, ohne Vorspann. Erst nach dem Vorlesen als gehört zählen –
                     // bleibt es stumm, steht in der Liste weiter „neue Antwort“.
                     main.post {
-                        speakWhenFree(r.text) {
+                        speakWhenFree(r.text, sessionId) {
                             log("Antwort von $name vorgelesen")
                             markHeard(sessionId, r)
                             onSpoken?.invoke()
