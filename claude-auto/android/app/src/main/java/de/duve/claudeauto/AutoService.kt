@@ -203,7 +203,6 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         val mine = target?.id == s.id && phase != Phase.NONE
         val last = previews[s.id] ?: Hub.lastReply[s.id]
         val sentNow = sent[s.id]
-        val (state, preview) = when {
         val lastShort = last?.text?.let(::shortPreview) ?: ""
         // Status nur, wenn gerade etwas passiert – kein „bereit“ (Mouna 10.12.)
         val (state, preview) = when {
@@ -214,7 +213,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
             Hub.hasNewReply(s) -> orange("neue Antwort${last?.let { " · " + hhmm(it.created) } ?: ""}") to lastShort
             !macOnline -> ("Mac offline" as CharSequence) to lastShort
             s.busy -> ("arbeitet …" as CharSequence) to lastShort
-            else -> null to lastShort
+            else -> (null as CharSequence?) to lastShort
         }
         state?.let { r.addText(it) }
         if (preview.isNotBlank()) r.addText(preview)
