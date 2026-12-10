@@ -1,12 +1,13 @@
-<!-- Logo „Lenkrad, dunkel“ (Mouna 10.12.): dunkle Fläche, oranges Lenkrad -->
+<!-- Logo (Mouna 10.12., Variante B): oranger Grund, weißes Lenkrad mit Claude-Stern in der Mitte -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="100" android:viewportHeight="100">
-    <path android:fillColor="#2B2522"
+    <path android:fillColor="#C96442"
         android:pathData="M22,0h56a22,22 0,0 1,22 22v56a22,22 0,0 1,-22 22h-56a22,22 0,0 1,-22 -22v-56a22,22 0,0 1,22 -22z" />
-    <path android:strokeColor="#C96442" android:strokeWidth="7" android:fillColor="#00000000"
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:fillColor="#00000000"
         android:pathData="M50,22a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" />
-    <path android:fillColor="#C96442" android:pathData="M50,43a7,7 0,1 1,0 14a7,7 0,1 1,0 -14z" />
-    <path android:strokeColor="#C96442" android:strokeWidth="7" android:strokeLineCap="round" android:fillColor="#00000000"
-        android:pathData="M50,57L50,78M43,48L23,44M57,48L77,44" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M50,67L50,77M33,47L23,45M67,47L77,45" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.4" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M50,39L50,61M39,50L61,50M42.2,42.2L57.8,57.8M57.8,42.2L42.2,57.8" />
 </vector>
