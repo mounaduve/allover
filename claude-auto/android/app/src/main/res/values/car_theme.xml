@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="CarTheme">
+        <item name="carColorPrimary">#C96442</item>
+        <item name="carColorPrimaryDark">#C96442</item>
+        <item name="carColorSecondary">#C96442</item>
+        <item name="carColorSecondaryDark">#C96442</item>
+    </style>
+</resources>

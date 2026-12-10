@@ -36,10 +36,13 @@ class KeepAliveService : Service() {
             .setSmallIcon(R.drawable.ic_mic)
             .setContentIntent(open)
             .build()
+        // Mit Mikrofon, damit das Gespräch am Handy auch im Hintergrund weiter zuhören kann; das erlaubt Android
+        // nur, wenn die App gerade sichtbar ist – sonst (z. B. aus dem Auto) nur fürs Vorlesen
         try {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: Exception) {
-            Hub.log("Wachhalten verweigert: $e"); stopSelf(); return START_NOT_STICKY
+            try { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
+            catch (e2: Exception) { Hub.log("Wachhalten verweigert: $e2"); stopSelf(); return START_NOT_STICKY }
         }
         main.removeCallbacks(check)
         main.postDelayed(check, 5_000)

@@ -52,7 +52,8 @@ class AutoService : CarAppService() {
     }
 }
 
-internal val ORANGE: CarColor = CarColor.createCustom(0xFFC96442.toInt(), 0xFFC96442.toInt())
+/** Claude-Orange: als Primärfarbe im Auto-Thema hinterlegt (Textfarben dürfen keine eigenen Farben sein). */
+internal val ORANGE: CarColor = CarColor.PRIMARY
 internal fun hhmm(seconds: Double = System.currentTimeMillis() / 1000.0): String =
     SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date((seconds * 1000).toLong()))
 internal fun oneLine(t: String) = Speaker.cleanForSpeech(t).replace(Regex("\\s+"), " ").trim()
@@ -81,7 +82,8 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     private var phase = Phase.NONE
     private var target: ChatSession? = null
     private var recorder: Recorder? = null
-    @Volatile private var cancelled = false
+    /** Nummer der laufenden Aufnahme; Abbrechen zählt hoch, damit eine verworfene Aufnahme nie noch gesendet wird. */
+    @Volatile private var recId = 0
     /** Sitzung, deren Antwort gerade per ▶ vorgelesen wird – nochmal ▶ hält an. */
     private var hearing: String? = null
 
@@ -96,6 +98,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     }.getOrDefault(6).also { Hub.log("Auto zeigt höchstens $it Zeilen, Car API $api") }
 
     private val playIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_play)).build() }
+    private val closeIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_close)).build() }
     private val micIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(ORANGE).build() }
 
     init {
@@ -104,7 +107,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
             override fun onStart(owner: LifecycleOwner) { main.post(refresher) }
             override fun onStop(owner: LifecycleOwner) { main.removeCallbacks(refresher) }
             override fun onDestroy(owner: LifecycleOwner) {
-                cancelled = true; recorder?.stop(); Hub.recording = false
+                recId++; recorder?.stop(); Hub.recording = false
                 Hub.removeListener(listener)
             }
         })
@@ -122,7 +125,9 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
                 val ids = st.sessions.map { it.id }
                 post {
                     status = st
-                    if (ids.toSet() != order.toSet()) order = sorted(st.sessions).map { it.id }
+                    // Einmal sortieren, danach nur Weggefallenes entfernen und Neues hinten anhängen
+                    order = if (order.isEmpty()) sorted(st.sessions).map { it.id }
+                    else order.filter { it in ids } + ids.filter { it !in order }
                     invalidate()
                 }
                 // Vorschau nur für sichtbare Zeilen und nur, wenn eine neuere Antwort da ist
@@ -170,7 +175,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
             b.setActionStrip(
                 ActionStrip.Builder()
                     .addAction(Action.Builder().setTitle("Jetzt senden").setOnClickListener { finishRecording() }.build())
-                    .addAction(Action.Builder().setTitle("Abbrechen").setOnClickListener { cancelRecording() }.build())
+                    .addAction(Action.Builder().setIcon(closeIcon).setOnClickListener { cancelRecording() }.build())
                     .build()
             )
         }
@@ -246,19 +251,19 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         }
         Hub.speaker.stop(); hearing = null
         target = s
-        cancelled = false
+        val id = ++recId
         phase = Phase.RECORDING
         Hub.recording = true
         invalidate()
         // Kurzer Ton statt Ansage; erst danach aufnehmen, damit der Ton nicht mit drauf ist
         Beep.play()
         main.postDelayed({
-            if (cancelled || phase != Phase.RECORDING) { Hub.recording = false; return@postDelayed }
+            if (id != recId || phase != Phase.RECORDING) return@postDelayed
             val rec = Recorder(carContext, Hub.prefs.swapBytes, Hub.prefs.sendPauseSeconds.toDouble())
             val live = Hub.stt.live()
             rec.onAudio = live::feed
             recorder = rec
-            Hub.io.execute { record(rec, live, s) }
+            Hub.io.execute { record(rec, live, s, id) }
         }, 250)
     }
 
@@ -266,19 +271,19 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun cancelRecording() {
         if (phase != Phase.RECORDING) return
-        cancelled = true
+        recId++
         recorder?.stop()
         Beep.play(ToneGenerator.TONE_PROP_NACK, 200)
         phase = Phase.NONE; target = null; Hub.recording = false
         invalidate()
     }
 
-    private fun record(rec: Recorder, live: Stt.Live, s: ChatSession) {
+    private fun record(rec: Recorder, live: Stt.Live, s: ChatSession, id: Int) {
         val pcm = try { rec.record() } catch (e: Exception) { Hub.log("Aufnahme fehlgeschlagen: $e"); null }
+        Hub.log("Aufnahme Auto ${pcm?.size ?: 0} Bytes")
+        if (id != recId) { live.cancel(); return } // abgebrochen
         recorder = null
         Hub.recording = false
-        Hub.log("Aufnahme Auto ${pcm?.size ?: 0} Bytes")
-        if (cancelled) { live.cancel(); return }
         if (pcm == null) { live.cancel(); fail("Mikrofon nicht frei."); return }
         if (pcm.size < 16000) { live.cancel(); fail("Nichts gehört."); return }
         // Doppelton = fertig, geht raus. Kein Vorlesen des Erkannten (Mouna 10.12.: dauert sonst ewig)
@@ -288,6 +293,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
             fail("Spracherkennung fehlgeschlagen, bitte nochmal sprechen."); return
         }
         Hub.log("Erkannt (${text.length} Zeichen)")
+        if (id != recId) return
         if (text.isBlank()) { fail("Nicht verstanden, bitte nochmal sprechen."); return }
         post { phase = Phase.SENDING; invalidate() }
         try {
