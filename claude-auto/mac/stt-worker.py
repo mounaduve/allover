@@ -17,6 +17,9 @@ HOME = os.path.expanduser("~")
 MODEL = os.path.join(HOME, ".claude/whisper/ggml-large-v3-turbo.bin")
 VAD = os.path.join(HOME, ".claude/whisper/ggml-silero-v5.1.2.bin")
 WHISPER = "/opt/homebrew/bin/whisper-cli"
+# Die letzten Aufnahmen bleiben lokal liegen, um Aussetzer (halbe Sätze, fehlender Anfang) nachhören zu können
+KEEP_DIR = os.path.join(HOME, ".claude/auto-audio")
+KEEP_COUNT = 40
 
 
 def env() -> dict:
@@ -71,6 +74,27 @@ def transcribe(pcm: bytes) -> str:
             return " ".join(line.strip() for line in f if line.strip())
 
 
+def keep(job: int, pcm: bytes, text: str) -> None:
+    """Aufnahme und erkannten Text ablegen; nur die letzten KEEP_COUNT bleiben."""
+    try:
+        os.makedirs(KEEP_DIR, exist_ok=True)
+        base = os.path.join(KEEP_DIR, f"{time.strftime('%Y%m%d-%H%M%S')}-{job}")
+        with wave.open(base + ".wav", "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes(pcm)
+        with open(base + ".txt", "w") as f:
+            f.write(text)
+        wavs = sorted(f for f in os.listdir(KEEP_DIR) if f.endswith(".wav"))
+        for old in wavs[:-KEEP_COUNT]:
+            for ext in (".wav", ".txt"):
+                try:
+                    os.remove(os.path.join(KEEP_DIR, old[:-4] + ext))
+                except FileNotFoundError:
+                    pass
+    except Exception as e:
+        log(f"Ablegen fehlgeschlagen: {e}")
+
+
 def main() -> None:
     log("bereit")
     while True:
@@ -88,7 +112,12 @@ def main() -> None:
         try:
             text = transcribe(pcm)
             deliver(job, text=text)
-            log(f"Auftrag {job}: {len(pcm) / 32000:.0f} s Audio in {time.time() - t:.1f} s, {len(text)} Zeichen")
+            secs = len(pcm) / 32000
+            rate = len(text) / secs if secs else 0
+            # Normal sind 12–16 Zeichen pro Sekunde; deutlich weniger heißt: Teile der Aufnahme fehlen im Text
+            warn = "  ← WENIG TEXT" if secs > 10 and rate < 7 else ""
+            log(f"Auftrag {job}: {secs:.0f} s Audio in {time.time() - t:.1f} s, {len(text)} Zeichen ({rate:.1f}/s){warn}")
+            keep(job, pcm, text)
         except Exception as e:
             log(f"Auftrag {job} fehlgeschlagen: {e}")
             try:
