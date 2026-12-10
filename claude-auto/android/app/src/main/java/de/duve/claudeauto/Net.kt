@@ -28,6 +28,11 @@ class Prefs(context: Context) {
     fun askedViaApp(sessionId: String) = p.getBoolean("asked_$sessionId", false)
     fun setAskedViaApp(sessionId: String, v: Boolean) = p.edit().putBoolean("asked_$sessionId", v).apply()
 
+    /** Reihenfolge der Sitzungen im Auto: zuletzt im Auto angetippte zuerst (Mouna 10.12.). */
+    var carOrder: List<String>
+        get() = p.getString("car_order", "")!!.split(',').filter { it.isNotBlank() }
+        set(v) = p.edit().putString("car_order", v.joinToString(",")).apply()
+
     /** Stacktrace des letzten Absturzes, wird beim nächsten Start gemeldet. */
     var lastCrash: String
         get() = p.getString("last_crash", "")!!
