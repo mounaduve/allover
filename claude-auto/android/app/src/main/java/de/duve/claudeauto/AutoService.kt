@@ -114,8 +114,11 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
 
     private val playIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_play)).build() }
     private val closeIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_close)).build() }
-    // Eigenes Symbol mit orangem Kreis (ohne Einfärben durch Android Auto); ob der Host die Farbe zeigt, entscheidet er
-    private val micIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.car_mic_orange)).build() }
+    // Android Auto zeichnet Symbole nur als einfarbige Maske (oranger Kreis wurde zum weißen Punkt, Test 10.12.).
+    // Darum reines Mikro-Symbol, eingefärbt mit der Akzentfarbe des Themes (CarColor.PRIMARY = Orange).
+    private val micIcon by lazy {
+        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(CarColor.PRIMARY).build()
+    }
 
     init {
         Hub.addListener(listener)
