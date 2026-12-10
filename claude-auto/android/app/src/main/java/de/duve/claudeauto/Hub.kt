@@ -113,8 +113,14 @@ object Hub {
     }
     fun anyWaiting() = waiting.isNotEmpty()
 
-    /** Sitzung, deren Antwort gerade gekommen ist – der Auto-Player springt auf sie, damit Mouna dort direkt antworten kann. */
-    @Volatile var replyFocus: String? = null
+    /** Mouna spricht gerade im Auto: neue Antworten warten mit dem Vorlesen, bis sie fertig ist. */
+    @Volatile var recording = false
+
+    /** Liest vor, sobald gerade niemand spricht (Aufnahme läuft = warten). */
+    fun speakWhenFree(text: String, onDone: (() -> Unit)? = null) {
+        if (recording) { main.postDelayed({ speakWhenFree(text, onDone) }, 500); return }
+        speaker.speak(text, onDone)
+    }
 
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
@@ -157,11 +163,10 @@ object Hub {
                     log("Antwort von $name erhalten (${r.text.length} Zeichen), lese vor")
                     lastReply[sessionId] = r
                     got = r
-                    replyFocus = sessionId
                     // Mouna will direkt die Antwort hören, ohne Vorspann. Erst nach dem Vorlesen als gehört zählen –
                     // bleibt es stumm, steht in der Liste weiter „neue Antwort“.
                     main.post {
-                        speaker.speak(r.text) {
+                        speakWhenFree(r.text) {
                             log("Antwort von $name vorgelesen")
                             markHeard(sessionId, r)
                             onSpoken?.invoke()

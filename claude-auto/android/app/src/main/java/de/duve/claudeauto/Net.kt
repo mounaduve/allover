@@ -39,11 +39,6 @@ class Prefs(context: Context) {
         get() = p.getBoolean("swap_bytes", false)
         set(v) = p.edit().putBoolean("swap_bytes", v).apply()
 
-    /** Im Auto das Automikrofon über die Bluetooth-Freisprechverbindung nutzen. */
-    var carMic: Boolean
-        get() = p.getBoolean("car_mic", true)
-        set(v) = p.edit().putBoolean("car_mic", v).apply()
-
     /** Natürliche Stimme über ElevenLabs (verbraucht Credits), sonst Handy-Stimme. */
     var naturalVoice: Boolean
         get() = p.getBoolean("natural_voice", false)
@@ -121,7 +116,9 @@ fun http(
 
 data class ChatSession(val id: String, val name: String, val busy: Boolean, val lastReplyId: Long)
 data class Status(val macOnline: Boolean, val sessions: List<ChatSession>)
-data class Reply(val id: Long, val text: String)
+data class Reply(val id: Long, val text: String, val created: Double = 0.0)
+/** Eintrag im Verlauf: von Mouna (mine) oder von Claude. */
+data class HistoryItem(val mine: Boolean, val text: String, val created: Double)
 
 /** Gespräch mit dem Relay auf der NAS. */
 class Relay(private val prefs: Prefs) {
@@ -153,7 +150,20 @@ class Relay(private val prefs: Prefs) {
         if (r.code == 204) return null
         if (r.code != 200) throw HttpException(r.code, r.body)
         val o = JSONObject(r.body)
-        return Reply(o.getLong("id"), o.getString("text"))
+        return Reply(o.getLong("id"), o.getString("text"), o.optDouble("created", 0.0))
+    }
+
+    /** Verlauf einer Sitzung (neueste zuerst). null = Relay kennt den Verlauf noch nicht (älterer Stand auf der NAS). */
+    fun history(sessionId: String, limit: Int = 20): List<HistoryItem>? {
+        val sid = URLEncoder.encode(sessionId, "UTF-8")
+        val r = http("${prefs.relayUrl}/api/history?session_id=$sid&limit=$limit", headers = auth())
+        if (r.code == 404 && !r.body.contains("Sitzung")) return null
+        if (r.code != 200) throw HttpException(r.code, r.body)
+        val arr = JSONObject(r.body).getJSONArray("items")
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            HistoryItem(o.getString("from") == "me", o.getString("text"), o.optDouble("created", 0.0))
+        }
     }
 
     /** Fehlerprotokoll ans Relay, damit Claude auf dem Mac Probleme im Auto sehen kann. */

@@ -231,7 +231,6 @@ class MainActivity : Activity() {
         })
         stt.addView(kRow)
         stt.addView(View(this).apply { setBackgroundColor(C.DIVIDER) }, LinearLayout.LayoutParams(-1, dp(1)))
-        switchRow(stt, "Auto- oder Headset-Mikrofon", "über Bluetooth, wenn verbunden", p.carMic, false) { p.carMic = it }
 
         // Erweitert
         val more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -245,7 +244,7 @@ class MainActivity : Activity() {
         }
         switchRow(adv, "Byte-Reihenfolge tauschen", "nur falls die Erkennung Unsinn liefert", p.swapBytes, true) { p.swapBytes = it }
         adv.addView(pill("Berechtigungen erlauben") {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS), 1)
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), 1)
         }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(12), dp(16), dp(16)) })
         more.addView(adv)
         col.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })

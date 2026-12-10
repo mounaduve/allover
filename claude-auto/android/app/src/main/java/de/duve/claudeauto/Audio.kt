@@ -3,7 +3,6 @@ package de.duve.claudeauto
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
-import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -22,8 +21,14 @@ import kotlin.math.sqrt
  * Nimmt übers Automikrofon auf, bis "Fertig" gedrückt wird oder nach dem Sprechen
  * eine Pause kommt. Liefert 16-kHz-PCM (16 Bit, mono).
  */
-class Recorder(private val carContext: CarContext, private val swapBytes: Boolean) {
+class Recorder(
+    private val carContext: CarContext,
+    private val swapBytes: Boolean,
+    private val pauseSeconds: Double = PAUSE_SECONDS,
+) {
     @Volatile private var stopRequested = false
+    /** Bekommt jeden aufgenommenen Block, damit die Erkennung (auch Whisper auf dem Mac) schon während der Aufnahme läuft. */
+    var onAudio: ((ByteArray, Int) -> Unit)? = null
     private var focus: AudioFocusRequest? = null
 
     fun stop() { stopRequested = true }
@@ -55,10 +60,11 @@ class Recorder(private val carContext: CarContext, private val swapBytes: Boolea
                 if (n == 0) continue
                 if (swapBytes) for (i in 0 until n - 1 step 2) { val t = buf[i]; buf[i] = buf[i + 1]; buf[i + 1] = t }
                 out.write(buf, 0, n)
+                onAudio?.invoke(buf, n)
                 val loud = rms(buf, n) > SPEECH_RMS
                 if (loud) { heardSpeech = true; silentBytes = 0 } else silentBytes += n
                 val total = out.size()
-                if (heardSpeech && silentBytes > bytesPerSecond * PAUSE_SECONDS) break
+                if (heardSpeech && silentBytes > bytesPerSecond * pauseSeconds) break
                 if (!heardSpeech && total > bytesPerSecond * NO_SPEECH_SECONDS) break
                 if (total > bytesPerSecond * MAX_SECONDS) break
             }
@@ -79,8 +85,8 @@ class Recorder(private val carContext: CarContext, private val swapBytes: Boolea
 }
 
 /**
- * Nimmt über das Handy auf – im Auto bevorzugt über das Automikrofon der Bluetooth-Freisprechverbindung.
- * Läuft in der Musik-App, die als Vordergrunddienst mit Mikrofon-Typ gestartet ist.
+ * Nimmt über das Handy-Mikrofon auf (Gespräch am Handy). Im Auto nimmt die Vorlagen-App über das
+ * Automikrofon auf (Recorder) – die Bluetooth-Freisprechverbindung wird nicht mehr benutzt.
  */
 class PhoneRecorder(
     private val context: Context,
@@ -102,16 +108,11 @@ class PhoneRecorder(
     fun stop() { stopRequested = true }
 
     fun record(): ByteArray {
-        val audio = context.getSystemService(AudioManager::class.java)
-        val sco = audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-        val useSco = sco != null && Hub.prefs.carMic && audio.setCommunicationDevice(sco)
-        micName = if (useSco) "Auto (Bluetooth: ${sco?.productName})" else "Handy"
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 3200) * 4)
         val out = ByteArrayOutputStream()
         try {
-            if (useSco) Thread.sleep(600) // Freisprechverbindung braucht einen Moment
             rec.startRecording()
             val buf = ByteArray(3200) // 100 ms
             val bytesPerSecond = RATE * 2
@@ -133,8 +134,6 @@ class PhoneRecorder(
         } finally {
             runCatching { rec.stop() }
             rec.release()
-            // Auto ausdrücklich von Freisprechen zurück auf Musik schalten – sonst bleibt es im „Telefonat“ und alles ist stumm
-            releaseSco(audio, "nach Aufnahme")
         }
         return out.toByteArray()
     }
@@ -150,29 +149,9 @@ internal fun modeName(m: Int) = when (m) {
     else -> "Modus $m"
 }
 
-/** Kurzer Zustand fürs Protokoll: Modus, Freisprech-Gerät, ob gerade Musik läuft. */
+/** Kurzer Zustand fürs Protokoll: Modus, ob gerade Musik läuft. */
 internal fun audioState(audio: AudioManager): String =
-    "Modus ${modeName(audio.mode)}, Freisprechgerät ${audio.communicationDevice?.productName ?: "keins"}, Musik aktiv ${audio.isMusicActive}"
-
-/**
- * Freisprechverbindung zum Auto sicher schließen. clearCommunicationDevice allein reicht nicht immer:
- * Das Auto zeigt dann weiter das Telefonsymbol und spielt keine Medien mehr ab. Darum mehrfach und nachprüfen.
- */
-@Suppress("DEPRECATION")
-internal fun releaseSco(audio: AudioManager, wann: String) {
-    fun hangs() = audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-        audio.mode != AudioManager.MODE_NORMAL || audio.isBluetoothScoOn
-    if (!hangs()) { Hub.log("Ton $wann: ${audioState(audio)}"); return }
-    for (attempt in 1..5) {
-        runCatching { audio.clearCommunicationDevice() }
-        runCatching { audio.stopBluetoothSco() }
-        runCatching { audio.isBluetoothScoOn = false }
-        runCatching { audio.mode = AudioManager.MODE_NORMAL }
-        Thread.sleep(200L * attempt)
-        if (!hangs()) { Hub.log("Ton $wann: Freisprechen beendet (Versuch $attempt), ${audioState(audio)}"); return }
-    }
-    Hub.log("Ton $wann: Freisprechen hängt weiter! ${audioState(audio)}")
-}
+    "Modus ${modeName(audio.mode)}, Musik aktiv ${audio.isMusicActive}"
 
 /** Piepton, der den Ton danach wieder freigibt (eigener Tongeber je Ton, danach weggeräumt). */
 object Beep {
@@ -350,7 +329,6 @@ class Speaker(private val context: Context) {
         speaking = true
         val got = audio?.requestAudioFocus(focus)
         if (got != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) Hub.log("Ton: Vorlesen bekommt den Ton nicht ($got)")
-        audio?.let { releaseSco(it, "vor Vorlesen") }
         try {
             for ((i, fut) in files.withIndex()) {
                 if (gen != generation) break

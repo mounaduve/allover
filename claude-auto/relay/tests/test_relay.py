@@ -77,3 +77,15 @@ def test_stt(client):
     client.post(f"/api/mac/stt/{job}", headers=MAC, json={"text": "Hallo Welt"})
     assert client.get(f"/api/stt/{job}", headers=dev).json() == {"text": "Hallo Welt", "error": None}
     assert client.get(f"/api/stt/{job}", headers=MAC).status_code == 401
+
+
+def test_history(client):
+    dev = pair(client)
+    client.post("/api/mac/sessions", headers=MAC,
+                json=[{"id": "local_a", "cli_id": "cli-a", "name": "Aufgaben", "status": "idle"}])
+    assert client.get("/api/history", params={"session_id": "local_x"}, headers=dev).status_code == 404
+    assert client.get("/api/history", params={"session_id": "local_a"}, headers=dev).json() == {"items": []}
+    client.post("/api/messages", json={"session_id": "local_a", "text": "Frage"}, headers=dev)
+    client.post("/api/mac/replies", json={"cli_id": "cli-a", "text": "Antwort"}, headers=MAC)
+    items = client.get("/api/history", params={"session_id": "local_a"}, headers=dev).json()["items"]
+    assert [(i["from"], i["text"]) for i in items] == [("claude", "Antwort"), ("me", "Frage")]

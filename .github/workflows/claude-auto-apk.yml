@@ -44,6 +44,8 @@ jobs:
             claude-auto.apk
             claude-auto.aab
       - name: Als Release veröffentlichen
+        # Nur der Hauptzweig ersetzt das Release; Testzweige liefern nur das Artefakt
+        if: github.ref == 'refs/heads/claude/android-auto'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

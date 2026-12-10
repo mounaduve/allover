@@ -5,9 +5,6 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -18,9 +15,9 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <!-- Vorlagen-App (AutoService) wieder an (09.12.): nimmt über das Mikrofon von Android Auto auf,
-             ohne Freisprechen. Seitlich installiert lehnte Android Auto 17.9 sie ab; Test mit Installation
-             als Play-Store-App (pm install -i com.android.vending). Die Musik-App bleibt daneben. -->
+        <!-- Nur noch die Vorlagen-App (10.12.): Liste aller Sitzungen, je Zeile Hören und Sprechen, Aufnahme
+             über das Mikrofon von Android Auto. Keine Musik-App, keine Bluetooth-Freisprechverbindung mehr.
+             Android Auto akzeptiert sie nur aus dem Play Store (interner Test). -->
         <!-- CarAudioRecord braucht Car API Level 5 -->
         <meta-data
             android:name="androidx.car.app.minCarApiLevel"
@@ -34,14 +31,11 @@
                 <category android:name="androidx.car.app.category.IOT" />
             </intent-filter>
         </service>
+        <!-- Hält die App wach, solange auf eine Antwort gewartet oder vorgelesen wird -->
         <service
-            android:name=".MediaService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback|microphone">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Einstellungen: kein eigenes Symbol mehr, Aufruf oben rechts aus „Claude Gespräch“ (Mouna 16.11.) -->
         <activity

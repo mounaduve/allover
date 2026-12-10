@@ -239,6 +239,26 @@ async def replies(session_id: str, after: int = 0, wait: int = 0):
         await asyncio.sleep(0.5)
 
 
+@app.get("/api/history", dependencies=[Depends(require_device)])
+def history(session_id: str, limit: int = 20):
+    """Verlauf einer Sitzung zum Lesen im Auto: eigene Nachrichten und Antworten, neueste zuerst."""
+    if not any(s["id"] == session_id for s in _sessions()):
+        raise HTTPException(404, "Sitzung unbekannt")
+    limit = min(max(limit, 1), 50)
+    cli_id = _cli_id(session_id)
+    with db() as con:
+        mine = con.execute(
+            "SELECT text, created FROM messages WHERE session_id=? ORDER BY id DESC LIMIT ?", (session_id, limit)
+        ).fetchall()
+        theirs = con.execute(
+            "SELECT text, created FROM replies WHERE cli_id=? ORDER BY id DESC LIMIT ?", (cli_id, limit)
+        ).fetchall() if cli_id else []
+    items = [{"from": "me", "text": r["text"], "created": r["created"]} for r in mine]
+    items += [{"from": "claude", "text": r["text"], "created": r["created"]} for r in theirs]
+    items.sort(key=lambda i: i["created"], reverse=True)
+    return {"items": items[:limit]}
+
+
 class LogLines(BaseModel):
     lines: list[str] = Field(..., max_length=200)
 

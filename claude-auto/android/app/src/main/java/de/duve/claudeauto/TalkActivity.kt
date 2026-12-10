@@ -165,7 +165,7 @@ class TalkActivity : Activity() {
         setContentView(root.padForSystemBars())
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT), 1)
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         Hub.addListener(listener)
         loadSessions()
         updateUi()
@@ -320,7 +320,7 @@ class TalkActivity : Activity() {
 
     /** Hält die App per Vordergrunddienst wach, solange auf die Antwort gewartet wird (auch wenn Mouna die App verlässt). */
     private fun keepAlive() = runOnUiThread {
-        try { startForegroundService(Intent(this, MediaService::class.java).setAction(MediaService.ACTION_KEEP_ALIVE)) }
+        try { startForegroundService(Intent(this, KeepAliveService::class.java)) }
         catch (e: Exception) { Hub.log("Wachhalten nicht möglich: $e") }
     }
 
