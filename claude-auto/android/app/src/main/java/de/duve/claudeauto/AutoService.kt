@@ -57,6 +57,21 @@ internal val ORANGE: CarColor = CarColor.PRIMARY
 internal fun hhmm(seconds: Double = System.currentTimeMillis() / 1000.0): String =
     SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date((seconds * 1000).toLong()))
 internal fun oneLine(t: String) = Speaker.cleanForSpeech(t).replace(Regex("\\s+"), " ").trim()
+
+/**
+ * Kurze Vorschau für die Liste: erster Satz, ohne Dateipfade, Code und Technik-Klammern, höchstens ~90 Zeichen.
+ * Mouna 10.12.: „sieht sehr technisch aus“.
+ */
+internal fun shortPreview(t: String): String {
+    var x = oneLine(t)
+        .replace(Regex("\\([^)]*[/\\\\][^)]*\\)"), "")                       // (src/app/loading.tsx)
+        .replace(Regex("\\S*[/\\\\]\\S*"), "")                                 // Pfade
+        .replace(Regex("\\b[\\w-]+\\.(tsx?|jsx?|kt|kts|py|md|json|sh|xml|sql|yml|yaml|html|css)\\b"), "")
+        .replace(Regex("\\s+([,.;:!?])"), "$1")
+        .replace(Regex("\\s{2,}"), " ").trim()
+    x = x.split(Regex("(?<=[.!?])\\s+")).firstOrNull()?.trim().orEmpty().ifBlank { x }
+    return if (x.length > 90) x.take(88).substringBeforeLast(' ') + " …" else x
+}
 internal fun orange(t: String): CharSequence =
     SpannableString(t).apply { setSpan(ForegroundCarColorSpan.create(ORANGE), 0, t.length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
 
@@ -99,7 +114,8 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
 
     private val playIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_play)).build() }
     private val closeIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_close)).build() }
-    private val micIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(ORANGE).build() }
+    // Eigenes Symbol mit orangem Kreis (ohne Einfärben durch Android Auto); ob der Host die Farbe zeigt, entscheidet er
+    private val micIcon by lazy { CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.car_mic_orange)).build() }
 
     init {
         Hub.addListener(listener)
@@ -188,33 +204,43 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         val last = previews[s.id] ?: Hub.lastReply[s.id]
         val sentNow = sent[s.id]
         val (state, preview) = when {
-            mine && phase == Phase.RECORDING -> orange("● hört zu …") to "sprich jetzt · ${Hub.prefs.sendPauseSeconds} s Pause = senden"
+        val lastShort = last?.text?.let(::shortPreview) ?: ""
+        // Status nur, wenn gerade etwas passiert – kein „bereit“ (Mouna 10.12.)
+        val (state, preview) = when {
+            mine && phase == Phase.RECORDING -> orange("● hört zu …") to "Pause = senden"
             mine && phase == Phase.RECOGNIZING -> orange("erkennt …") to ""
             mine && phase == Phase.SENDING -> orange("sendet …") to ""
-            Hub.isWaiting(s.id) && sentNow != null -> orange("gesendet · ${sentNow.second}") to sentNow.first
-            Hub.hasNewReply(s) -> orange("neue Antwort${last?.let { " · " + hhmm(it.created) } ?: ""}") to (last?.text?.let(::oneLine) ?: "")
-            !macOnline -> ("Mac offline" as CharSequence) to (last?.text?.let(::oneLine) ?: "")
-            s.busy -> ("arbeitet" as CharSequence) to (last?.text?.let(::oneLine) ?: "")
-            else -> ("bereit" as CharSequence) to (last?.text?.let(::oneLine) ?: "")
+            Hub.isWaiting(s.id) && sentNow != null -> orange("gesendet · ${sentNow.second}") to shortPreview(sentNow.first)
+            Hub.hasNewReply(s) -> orange("neue Antwort${last?.let { " · " + hhmm(it.created) } ?: ""}") to lastShort
+            !macOnline -> ("Mac offline" as CharSequence) to lastShort
+            s.busy -> ("arbeitet …" as CharSequence) to lastShort
+            else -> null to lastShort
         }
-        r.addText(state)
-        if (preview.isNotBlank()) r.addText(preview.take(200))
+        state?.let { r.addText(it) }
+        if (preview.isNotBlank()) r.addText(preview)
 
         when {
             // Zwei Knöpfe je Zeile gibt es ab Car API 8, einen ab 6
             api >= 8 -> {
                 r.addAction(Action.Builder().setIcon(playIcon).setOnClickListener { hear(s) }.build())
                 r.addAction(Action.Builder().setIcon(micIcon).setOnClickListener { speak(s) }.build())
-                r.setOnClickListener { screenManager.push(HistoryScreen(carContext, s)) }
+                r.setOnClickListener { open(s) }
             }
             api >= 6 -> {
                 r.addAction(Action.Builder().setIcon(micIcon).setOnClickListener { speak(s) }.build())
-                r.setOnClickListener { screenManager.push(HistoryScreen(carContext, s)) }
+                r.setOnClickListener { open(s) }
             }
             // Ohne Knöpfe in der Zeile: neue Antwort da = hören, sonst sprechen
             else -> r.setOnClickListener { if (Hub.hasNewReply(s) && phase == Phase.NONE) hear(s) else speak(s) }
         }
         return r.build()
+    }
+
+    /** Sitzung antippen: gleich der ganze Text der letzten Antwort (im Stand), von dort Vorlesen oder Verlauf. */
+    private fun open(s: ChatSession) {
+        val r = previews[s.id] ?: Hub.lastReply[s.id]
+        if (r == null) { screenManager.push(HistoryScreen(carContext, s)); return }
+        screenManager.push(FullTextScreen(carContext, s.name, r.text, onHear = { hear(s) }, onHistory = { screenManager.push(HistoryScreen(carContext, s)) }))
     }
 
     // ---------- Hören ----------
@@ -358,7 +384,7 @@ class HistoryScreen(carContext: CarContext, private val session: ChatSession) : 
             val who = if (h.mine) "Du" else "Claude"
             val title = if (h.created > 0) "$who · ${hhmm(h.created)}" else who
             b.addItem(
-                Row.Builder().setTitle(title).addText(oneLine(h.text).take(300))
+                Row.Builder().setTitle(title).addText(shortPreview(h.text).ifBlank { "…" })
                     .setOnClickListener { screenManager.push(FullTextScreen(carContext, title, h.text)) }
                     .build()
             )
@@ -367,8 +393,23 @@ class HistoryScreen(carContext: CarContext, private val session: ChatSession) : 
     }
 }
 
-/** Ganzer Text einer Nachricht. Android Auto zeigt ihn nur im Stand. */
-class FullTextScreen(carContext: CarContext, private val title: String, private val text: String) : Screen(carContext) {
-    override fun onGetTemplate(): Template =
-        LongMessageTemplate.Builder(text.replace(Regex("[*_#`]+"), "").trim().ifBlank { " " }).setTitle(title).setHeaderAction(Action.BACK).build()
+/** Ganzer Text einer Nachricht. Android Auto zeigt ihn nur im Stand, beim Fahren nur gekürzt. */
+class FullTextScreen(
+    carContext: CarContext, private val title: String, private val text: String,
+    private val onHear: (() -> Unit)? = null, private val onHistory: (() -> Unit)? = null,
+) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val b = LongMessageTemplate.Builder(readable(text).ifBlank { " " }).setTitle(title).setHeaderAction(Action.BACK)
+        onHear?.let { h -> b.addAction(Action.Builder().setTitle("Vorlesen").setOnClickListener { h() }.build()) }
+        onHistory?.let { h -> b.addAction(Action.Builder().setTitle("Verlauf").setOnClickListener { h() }.build()) }
+        return b.build()
+    }
 }
+
+/** Markdown-Zeichen raus, Absätze bleiben. */
+internal fun readable(t: String) = t
+    .replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), "")
+    .replace(Regex("!?\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+    .replace(Regex("[*_#`]+"), "")
+    .replace(Regex("\\n{3,}"), "\n\n")
+    .trim()
