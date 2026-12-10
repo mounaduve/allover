@@ -183,17 +183,18 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         val err = error
         if (Hub.prefs.deviceToken.isBlank() || (err != null && status == null)) {
             return MessageTemplate.Builder(err ?: "Nicht gekoppelt. Bitte am Handy die App öffnen und koppeln.")
-                .setTitle("Claude")
-                .addAction(Action.Builder().setTitle("Nochmal").setOnClickListener { load() }.build())
+                .setTitle("Claude").setHeaderAction(Action.APP_ICON)
+                .addAction(Action.Builder().setTitle("Nochmal").setFlags(Action.FLAG_PRIMARY)
+                    .setBackgroundColor(CarColor.PRIMARY).setOnClickListener { load() }.build())
                 .build()
         }
-        val st = status ?: return ListTemplate.Builder().setTitle("Claude").setLoading(true).build()
+        val st = status ?: return ListTemplate.Builder().setTitle("Claude").setHeaderAction(Action.APP_ICON).setLoading(true).build()
         val byId = st.sessions.associateBy { it.id }
         val items = ItemList.Builder()
         items.setNoItemsMessage(if (st.macOnline) "Keine laufenden Sitzungen." else "Mac schläft oder ist offline.")
         order.mapNotNull { byId[it] }.take(limit).forEach { items.addItem(row(it, st.macOnline)) }
 
-        val b = ListTemplate.Builder().setTitle("Claude").setSingleList(items.build())
+        val b = ListTemplate.Builder().setTitle("Claude").setHeaderAction(Action.APP_ICON).setSingleList(items.build())
         if (phase == Phase.RECORDING) {
             b.setActionStrip(
                 ActionStrip.Builder()
@@ -223,6 +224,13 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
             else -> (null as CharSequence?) to lastShort
         }
         state?.let { r.addText(it) }
+        // Farbiges Bild vorne: Mikro beim Zuhören, Punkt bei neuer Antwort/Aktivität, sonst das App-Logo
+        val img = when {
+            mine && phase == Phase.RECORDING -> R.drawable.car_mic_orange
+            mine || Hub.hasNewReply(s) || Hub.isWaiting(s.id) -> R.drawable.car_dot_orange
+            else -> R.drawable.ic_claude_auto
+        }
+        r.setImage(CarIcon.Builder(IconCompat.createWithResource(carContext, img)).build())
         if (preview.isNotBlank()) r.addText(preview)
 
         when {
@@ -406,7 +414,7 @@ class FullTextScreen(
 ) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val b = LongMessageTemplate.Builder(readable(text).ifBlank { " " }).setTitle(title).setHeaderAction(Action.BACK)
-        onHear?.let { h -> b.addAction(Action.Builder().setTitle("Vorlesen").setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
+        onHear?.let { h -> b.addAction(Action.Builder().setTitle("Vorlesen").setFlags(Action.FLAG_PRIMARY).setBackgroundColor(CarColor.PRIMARY).setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         onHistory?.let { h -> b.addAction(Action.Builder().setTitle("Verlauf").setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         return b.build()
     }
