@@ -230,14 +230,16 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
             else -> (null as CharSequence?) to lastShort
         }
         state?.let { r.addText(it) }
-        // Farbiges Bild vorne: Mikro beim Zuhören, Punkt bei neuer Antwort/Aktivität, sonst das App-Logo
+        // Bild vorne nur, wenn etwas los ist: Mikro beim Zuhören, Punkt bei neuer Antwort/Aktivität.
+        // Kein App-Logo vor jedem Chat (Mouna 10.12.)
         val img = when {
             mine && phase == Phase.RECORDING -> R.drawable.car_mic_orange
             mine || Hub.hasNewReply(s) || Hub.isWaiting(s.id) -> R.drawable.car_dot_orange
-            else -> R.drawable.ic_claude_auto
+            else -> null
         }
-        r.setImage(CarIcon.Builder(IconCompat.createWithResource(carContext, img)).build())
-        if (preview.isNotBlank()) r.addText(preview)
+        img?.let { r.setImage(CarIcon.Builder(IconCompat.createWithResource(carContext, it)).build()) }
+        // Titel darf keine Farbe haben, Textzeilen schon: Vorschau auch orange (Mouna: „alles orange, was geht“)
+        if (preview.isNotBlank()) r.addText(orange(preview))
 
         when {
             // Zwei Knöpfe je Zeile gibt es ab Car API 8, einen ab 6
