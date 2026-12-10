@@ -18,6 +18,7 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.ForegroundCarColorSpan
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
@@ -402,8 +403,8 @@ class FullTextScreen(
 ) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val b = LongMessageTemplate.Builder(readable(text).ifBlank { " " }).setTitle(title).setHeaderAction(Action.BACK)
-        onHear?.let { h -> b.addAction(Action.Builder().setTitle("Vorlesen").setOnClickListener { h() }.build()) }
-        onHistory?.let { h -> b.addAction(Action.Builder().setTitle("Verlauf").setOnClickListener { h() }.build()) }
+        onHear?.let { h -> b.addAction(Action.Builder().setTitle("Vorlesen").setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
+        onHistory?.let { h -> b.addAction(Action.Builder().setTitle("Verlauf").setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         return b.build()
     }
 }
