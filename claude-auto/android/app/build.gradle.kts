@@ -44,6 +44,8 @@ android {
 
 dependencies {
     implementation("androidx.car.app:app:1.7.0")
+    // Nötig für CarAudioRecord (Automikrofon) bei Android Auto auf dem Handy
+    implementation("androidx.car.app:app-projected:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.media:media:1.7.0")
 }
