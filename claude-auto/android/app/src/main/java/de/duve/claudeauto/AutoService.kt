@@ -88,9 +88,9 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     private var status: Status? = null
     private var error: String? = null
     private var loading = false
-    /** Reihenfolge: zuletzt im Auto angetippte Sitzung oben (gespeichert), Rest in Mac-Reihenfolge darunter.
+    /** Reihenfolge wie vom Mac geliefert: zuletzt aktive Sitzung oben (lastActivityAt, auch eigene Antworten).
      *  Umsortieren zählt bei Android Auto als neuer Schritt; Mouna nimmt ein mögliches Hängen in Kauf (10.12.). */
-    private var order: List<String> = Hub.prefs.carOrder
+    private var order: List<String> = emptyList()
     /** Letzte Antwort je Sitzung für die Vorschau in der Zeile. */
     private val previews = HashMap<String, Reply>()
     /** Gesendete Nachricht je Sitzung mit Uhrzeit, für „gesendet · 10:32“. */
@@ -146,8 +146,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
                 val ids = st.sessions.map { it.id }
                 post {
                     status = st
-                    // Bekannte Reihenfolge behalten, Weggefallenes entfernen, Neues in Mac-Reihenfolge hinten anhängen
-                    order = order.filter { it in ids } + ids.filter { it !in order }
+                    order = ids
                     invalidate()
                 }
                 // Vorschau nur für sichtbare Zeilen und nur, wenn eine neuere Antwort da ist
@@ -176,13 +175,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         .setBackgroundColor(CarColor.PRIMARY).setFlags(Action.FLAG_PRIMARY)
         .setOnClickListener { speak(s) }.build()
 
-    /** Angetippte Sitzung nach oben holen und merken. */
-    private fun touch(s: ChatSession) {
-        if (order.firstOrNull() == s.id) return
-        order = listOf(s.id) + order.filter { it != s.id }
-        Hub.prefs.carOrder = order
-        invalidate()
-    }
+
 
     // ---------- Anzeige ----------
 
@@ -251,7 +244,6 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
 
     /** Sitzung antippen: gleich der ganze Text der letzten Antwort (im Stand), von dort Vorlesen oder Verlauf. */
     private fun open(s: ChatSession) {
-        touch(s)
         val r = previews[s.id] ?: Hub.lastReply[s.id]
         if (r == null) { screenManager.push(HistoryScreen(carContext, s)); return }
         screenManager.push(FullTextScreen(carContext, s.name, r.text, onHear = { hear(s) }, onHistory = { screenManager.push(HistoryScreen(carContext, s)) }))
@@ -260,7 +252,6 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     // ---------- Hören ----------
 
     private fun hear(s: ChatSession) {
-        touch(s)
         if (phase == Phase.RECORDING) { toast("Erst fertig sprechen"); return }
         if (hearing == s.id && Hub.speaker.speaking) { Hub.speaker.stop(); hearing = null; return }
         Hub.speaker.stop()
@@ -282,7 +273,6 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     // ---------- Sprechen ----------
 
     private fun speak(s: ChatSession) {
-        touch(s)
         if (phase == Phase.RECORDING && target?.id == s.id) { finishRecording(); return }
         if (phase != Phase.NONE) { toast("Nachricht an ${target?.name} läuft noch"); return }
         if (carContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
