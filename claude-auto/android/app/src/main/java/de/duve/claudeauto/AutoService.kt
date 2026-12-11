@@ -73,6 +73,10 @@ internal fun shortPreview(t: String): String {
     x = x.split(Regex("(?<=[.!?])\\s+")).firstOrNull()?.trim().orEmpty().ifBlank { x }
     return if (x.length > 90) x.take(88).substringBeforeLast(' ') + " …" else x
 }
+/** Weiß für Symbol und Schrift auf orangem Knopf (Mouna 11.12.) */
+internal val WHITE: CarColor = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+internal fun white(t: String): CharSequence =
+    SpannableString(t).apply { setSpan(ForegroundCarColorSpan.create(WHITE), 0, t.length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
 internal fun orange(t: String): CharSequence =
     SpannableString(t).apply { setSpan(ForegroundCarColorSpan.create(ORANGE), 0, t.length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
 
@@ -125,7 +129,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     // Android Auto zeichnet Symbole nur als einfarbige Maske (oranger Kreis wurde zum weißen Punkt, Test 10.12.).
     // Darum reines Mikro-Symbol, eingefärbt mit der Akzentfarbe des Themes (CarColor.PRIMARY = Orange).
     private val micIcon by lazy {
-        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(CarColor.PRIMARY).build()
+        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(WHITE).build()
     }
 
     init {
@@ -190,7 +194,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         if (Hub.prefs.deviceToken.isBlank() || (err != null && status == null)) {
             return MessageTemplate.Builder(err ?: "Nicht gekoppelt. Bitte am Handy die App öffnen und koppeln.")
                 .setTitle("Claude").setHeaderAction(Action.APP_ICON)
-                .addAction(Action.Builder().setTitle("Nochmal").setFlags(Action.FLAG_PRIMARY)
+                .addAction(Action.Builder().setTitle(white("Nochmal")).setFlags(Action.FLAG_PRIMARY)
                     .setBackgroundColor(CarColor.PRIMARY).setOnClickListener { load() }.build())
                 .build()
         }
@@ -424,7 +428,7 @@ class FullTextScreen(
 ) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val b = LongMessageTemplate.Builder(readable(text).ifBlank { " " }).setTitle(title).setHeaderAction(Action.BACK)
-        onHear?.let { h -> b.addAction(Action.Builder().setTitle("Vorlesen").setFlags(Action.FLAG_PRIMARY).setBackgroundColor(CarColor.PRIMARY).setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
+        onHear?.let { h -> b.addAction(Action.Builder().setTitle(white("Vorlesen")).setFlags(Action.FLAG_PRIMARY).setBackgroundColor(CarColor.PRIMARY).setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         onHistory?.let { h -> b.addAction(Action.Builder().setTitle("Verlauf").setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         return b.build()
     }
