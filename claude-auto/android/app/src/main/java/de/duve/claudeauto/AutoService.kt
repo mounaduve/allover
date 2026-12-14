@@ -75,6 +75,9 @@ internal fun shortPreview(t: String): String {
 }
 /** Weiß für Symbol und Schrift auf orangem Knopf (Mouna 11.12.) */
 internal val WHITE: CarColor = CarColor.createCustom(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+
+/** Festes Orange für Symbole ohne Hintergrund (Mouna 14.12.: Mikro und Vorlesen nur als oranges Icon). */
+internal val ORANGE_ICON: CarColor = CarColor.createCustom(0xFFC96442.toInt(), 0xFFC96442.toInt())
 internal fun white(t: String): CharSequence =
     SpannableString(t).apply { setSpan(ForegroundCarColorSpan.create(WHITE), 0, t.length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
 internal fun orange(t: String): CharSequence =
@@ -129,7 +132,7 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
     // Android Auto zeichnet Symbole nur als einfarbige Maske (oranger Kreis wurde zum weißen Punkt, Test 10.12.).
     // Darum reines Mikro-Symbol, eingefärbt mit der Akzentfarbe des Themes (CarColor.PRIMARY = Orange).
     private val micIcon by lazy {
-        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(WHITE).build()
+        CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_mic)).setTint(ORANGE_ICON).build()
     }
 
     init {
@@ -182,7 +185,6 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
 
     /** Mikro-Knopf als Hauptaktion mit orangem Hintergrund (Knopfhintergründe darf die App färben; ob das Auto es zeigt, entscheidet der Host). */
     private fun micAction(s: ChatSession) = Action.Builder().setIcon(micIcon)
-        .setBackgroundColor(CarColor.PRIMARY).setFlags(Action.FLAG_PRIMARY)
         .setOnClickListener { speak(s) }.build()
 
 
@@ -428,7 +430,7 @@ class FullTextScreen(
 ) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val b = LongMessageTemplate.Builder(readable(text).ifBlank { " " }).setTitle(title).setHeaderAction(Action.BACK)
-        onHear?.let { h -> b.addAction(Action.Builder().setTitle(white("Vorlesen")).setFlags(Action.FLAG_PRIMARY).setBackgroundColor(CarColor.PRIMARY).setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
+        onHear?.let { h -> b.addAction(Action.Builder().setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ui_play)).setTint(ORANGE_ICON).build()).setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         onHistory?.let { h -> b.addAction(Action.Builder().setTitle("Verlauf").setOnClickListener(ParkedOnlyOnClickListener.create { h() }).build()) }
         return b.build()
     }
