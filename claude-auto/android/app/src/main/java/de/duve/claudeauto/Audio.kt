@@ -39,8 +39,11 @@ class Recorder(
         val rec = CarAudioRecord.create(carContext)
         val attrs = AudioAttributes.Builder()
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            // Nicht als Sprachassistent anmelden: sonst bleibt das Auto teils auf seinem Sprachkanal hängen,
+            // Musik zu leise, Lautstärketasten regeln nur noch die Sprache (Mouna 16.12.)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .build()
+        Hub.log("Lautstärken vor Aufnahme: ${volumes(audio)}")
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS) stopRequested = true }
@@ -73,6 +76,7 @@ class Recorder(
             audio.abandonAudioFocusRequest(req)
             focus = null
             releaseCallMode(audio, "nach Aufnahme")
+            backToMusic(audio)
         }
         return out.toByteArray()
     }
@@ -159,6 +163,29 @@ internal fun modeName(m: Int) = when (m) {
     AudioManager.MODE_IN_CALL -> "Telefonat"
     AudioManager.MODE_RINGTONE -> "Klingeln"
     else -> "Modus $m"
+}
+
+/** Lautstärken der wichtigsten Kanäle fürs Protokoll (aktuell/max). */
+internal fun volumes(audio: AudioManager): String {
+    fun v(st: Int, name: String) = runCatching { "$name ${audio.getStreamVolume(st)}/${audio.getStreamMaxVolume(st)}" }.getOrDefault("$name ?")
+    return listOf(v(AudioManager.STREAM_MUSIC, "Musik"), v(AudioManager.STREAM_VOICE_CALL, "Sprache"),
+        v(AudioManager.STREAM_RING, "Klingeln"), v(10 /* STREAM_ACCESSIBILITY */, "Bedienhilfe")).joinToString(", ") +
+        ", ${audioState(audio)}"
+}
+
+/**
+ * Holt nach der Aufnahme kurz den Musikkanal, damit das Auto wieder auf Musik schaltet und die
+ * Lautstärketasten wieder die Musik regeln (Mouna 16.12.). Läuft im Aufnahme-Thread, blockiert ~0,3 s.
+ */
+internal fun backToMusic(audio: AudioManager) {
+    val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(media).setOnAudioFocusChangeListener { }.build()
+    val got = runCatching { audio.requestAudioFocus(req) }.getOrDefault(-1)
+    runCatching { Thread.sleep(300) }
+    runCatching { audio.abandonAudioFocusRequest(req) }
+    Hub.log("Musikkanal zurückgeholt ($got), Lautstärken nach Aufnahme: ${volumes(audio)}")
 }
 
 /** Kurzer Zustand fürs Protokoll: Modus, ob gerade Musik läuft. */
@@ -396,7 +423,7 @@ class Speaker(private val context: Context) {
             if (gen == generation) {
                 speaking = false; paused = false; pausedByFocus = false; owner = null; durations = emptyList(); index = 0
                 audio?.abandonAudioFocusRequest(focus)
-                audio?.let { Hub.log("Ton nach Vorlesen: ${audioState(it)}"); releaseCallMode(it, "nach Vorlesen") }
+                audio?.let { Hub.log("Ton nach Vorlesen: ${volumes(it)}"); releaseCallMode(it, "nach Vorlesen") }
                 Hub.changed()
             }
         }
