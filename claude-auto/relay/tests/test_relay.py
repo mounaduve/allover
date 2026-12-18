@@ -89,3 +89,32 @@ def test_history(client):
     client.post("/api/mac/replies", json={"cli_id": "cli-a", "text": "Antwort"}, headers=MAC)
     items = client.get("/api/history", params={"session_id": "local_a"}, headers=dev).json()["items"]
     assert [(i["from"], i["text"]) for i in items] == [("claude", "Antwort"), ("me", "Frage")]
+
+
+def test_inbox_redelivers_until_ack(client, monkeypatch):
+    import app.main as m
+    dev = pair(client)
+    client.post("/api/mac/sessions", headers=MAC,
+                json=[{"id": "local_a", "cli_id": "cli-a", "name": "Aufgaben", "status": "idle"}])
+    client.post("/api/messages", headers=dev, json={"session_id": "local_a", "text": "Hallo"})
+    first = client.get("/api/mac/inbox", headers=MAC).json()
+    assert client.get("/api/mac/inbox", headers=MAC).status_code == 204
+    # Antwort an den Mac verloren: nach der Frist kommt dieselbe Nachricht noch einmal
+    monkeypatch.setattr(m, "REDELIVER_SECONDS", -1)
+    again = client.get("/api/mac/inbox", headers=MAC).json()
+    assert again["id"] == first["id"]
+    assert client.post(f"/api/mac/inbox/{first['id']}/ack", headers=MAC).status_code == 200
+    assert client.get("/api/mac/inbox", headers=MAC).status_code == 204
+
+
+def test_replies_oldest_first(client):
+    dev = pair(client)
+    client.post("/api/mac/sessions", headers=MAC,
+                json=[{"id": "local_a", "cli_id": "cli-a", "name": "Aufgaben", "status": "idle"}])
+    r1 = client.post("/api/mac/replies", headers=MAC, json={"cli_id": "cli-a", "text": "eins"}).json()["id"]
+    r2 = client.post("/api/mac/replies", headers=MAC, json={"cli_id": "cli-a", "text": "zwei"}).json()["id"]
+    q = {"session_id": "local_a", "oldest": 1}
+    assert client.get("/api/replies", headers=dev, params=q).json()["id"] == r1
+    assert client.get("/api/replies", headers=dev, params={**q, "after": r1}).json()["id"] == r2
+    # ohne oldest wie bisher die neueste
+    assert client.get("/api/replies", headers=dev, params={"session_id": "local_a"}).json()["id"] == r2

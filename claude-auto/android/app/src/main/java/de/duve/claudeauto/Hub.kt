@@ -136,8 +136,10 @@ object Hub {
     fun awaitReply(
         sessionId: String, name: String, after: Long,
         onReply: ((Reply?) -> Unit)? = null, onSpoken: (() -> Unit)? = null,
+        followUp: Boolean = false,
     ): Boolean {
         if (waiting.put(sessionId, true) == true) return false
+        val token = followToken.merge(sessionId, 1, Int::plus)!!
         changed()
         val gen = generation
         io.execute {
@@ -147,7 +149,7 @@ object Hub {
             var got: Reply? = null
             try {
                 while (System.currentTimeMillis() < until && gen == generation) {
-                    val r = try { relay.waitReply(sessionId, after) } catch (e: Exception) {
+                    val r = try { relay.waitReply(sessionId, after, oldest = true) } catch (e: Exception) {
                         // Im Hintergrund drosselt Android das Netz – nicht aufgeben, sondern mit wachsendem Abstand
                         // weiter versuchen, bis die 20 Minuten um sind. Die Antwort liegt ja sicher auf dem Relay.
                         log("Antwort abholen fehlgeschlagen: $e")
@@ -181,7 +183,82 @@ object Hub {
                 changed()
                 onReply?.let { cb -> main.post { cb(got) } }
             }
+            got?.let { if (followUp) followUpReplies(sessionId, name, it.id, token, gen) }
         }
         return true
+    }
+
+    /** Je Sitzung hochgezählt, sobald neu gewartet wird – eine ältere Nachlese hört dann auf. */
+    private val followToken = ConcurrentHashMap<String, Int>()
+
+    /**
+     * Nach der ersten Antwort noch FOLLOW_UP_MS weiter lauschen und jede weitere Antwort derselben Sitzung
+     * der Reihe nach vorlesen (Mouna 18.12.: zweite Antworten gingen verloren, weil nur die erste zählte).
+     */
+    private fun followUpReplies(sessionId: String, name: String, start: Long, token: Int, gen: Int) {
+        var after = start
+        var until = System.currentTimeMillis() + FOLLOW_UP_MS
+        while (System.currentTimeMillis() < until && gen == generation && followToken[sessionId] == token) {
+            val r = try { relay.waitReply(sessionId, after, oldest = true) } catch (e: Exception) {
+                Thread.sleep(5_000); continue
+            } ?: continue
+            if (gen != generation || followToken[sessionId] != token) break
+            log("Weitere Antwort von $name erhalten (${r.text.length} Zeichen), lese vor")
+            after = r.id
+            lastReply[sessionId] = r
+            until = System.currentTimeMillis() + FOLLOW_UP_MS
+            main.post {
+                speakWhenFree(r.text, sessionId) {
+                    log("Weitere Antwort von $name vorgelesen")
+                    markHeard(sessionId, r)
+                }
+            }
+        }
+    }
+
+    private const val FOLLOW_UP_MS = 3 * 60_000L
+
+    /**
+     * Sendet; klappt es nicht (Sitzung gerade nicht in der Liste, kein Netz), wird die Nachricht nicht verworfen,
+     * sondern bis zu zwei Stunden lang alle 20 s erneut versucht (Mouna 18.12.: Nachricht an „JBL Stachus layouts“
+     * war weg, weil Remote Control aus war). `onSent` bekommt die Antwort-ID, ab der gewartet wird.
+     * true = sofort raus, false = wartet.
+     */
+    fun deliver(sessionId: String, name: String, text: String, fallbackAfter: Long, onSent: (Long) -> Unit): Boolean {
+        fun afterNow() = maxOf(
+            lastReply[sessionId]?.id ?: 0,
+            runCatching { relay.status().sessions.firstOrNull { it.id == sessionId }?.lastReplyId }.getOrNull() ?: fallbackAfter,
+        )
+        try {
+            val a = afterNow()
+            sendWithRetry(sessionId, text)
+            onSent(a)
+            return true
+        } catch (e: Exception) {
+            val missing = e is HttpException && e.code == 404
+            log("Nachricht an $name wartet (${if (missing) "Sitzung nicht in der Liste" else "keine Verbindung"}): $e")
+            val gen = generation
+            main.post {
+                speakWhenFree(
+                    if (missing) "$name ist gerade nicht erreichbar. Deine Nachricht wartet und geht raus, sobald die Sitzung wieder da ist."
+                    else "Keine Verbindung. Deine Nachricht an $name wartet und geht raus, sobald es wieder geht."
+                )
+            }
+            io.execute {
+                val until = System.currentTimeMillis() + 2 * 3600_000L
+                while (System.currentTimeMillis() < until) {
+                    Thread.sleep(20_000)
+                    val a = afterNow()
+                    if (runCatching { relay.send(sessionId, text) }.isFailure) continue
+                    log("Nachgesendet an $name")
+                    if (gen == generation) main.post { speakWhenFree("Deine Nachricht an $name ist jetzt raus.") }
+                    onSent(a)
+                    return@execute
+                }
+                log("Nachricht an $name nach zwei Stunden aufgegeben")
+                if (gen == generation) main.post { speakWhenFree("Deine Nachricht an $name konnte nicht zugestellt werden.") }
+            }
+            return false
+        }
     }
 }

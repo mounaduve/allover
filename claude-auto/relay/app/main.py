@@ -70,6 +70,15 @@ def init_db() -> None:
         )
 
 
+    # Zustellung erst als erledigt zählen, wenn der Mac sie bestätigt (Mouna 18.12.: Nachricht 1041 ging verloren,
+    # weil sie schon beim Herausgeben als zugestellt galt und die Antwort an den Mac unterwegs verloren ging).
+    with db() as con:
+        cols = [r["name"] for r in con.execute("PRAGMA table_info(messages)")]
+        if "acked" not in cols:
+            con.execute("ALTER TABLE messages ADD COLUMN acked REAL")
+            con.execute("UPDATE messages SET acked = delivered WHERE delivered IS NOT NULL")
+
+
 init_db()
 
 
@@ -221,15 +230,17 @@ def new_message(body: NewMessage):
 
 
 @app.get("/api/replies", dependencies=[Depends(require_device)])
-async def replies(session_id: str, after: int = 0, wait: int = 0):
-    """Neueste Antwort einer Sitzung nach `after`; wartet bis `wait` Sekunden darauf."""
+async def replies(session_id: str, after: int = 0, wait: int = 0, oldest: int = 0):
+    """Neueste Antwort nach `after` – mit `oldest=1` die älteste, damit beim Nacheinander-Vorlesen keine übersprungen wird.
+    Wartet bis `wait` Sekunden darauf."""
     deadline = time.time() + min(max(wait, 0), MAX_WAIT)
     while True:
         cli_id = _cli_id(session_id)
         if cli_id:
             with db() as con:
                 row = con.execute(
-                    "SELECT id, text, created FROM replies WHERE cli_id=? AND id>? ORDER BY id DESC LIMIT 1",
+                    "SELECT id, text, created FROM replies WHERE cli_id=? AND id>? ORDER BY id "
+                    + ("ASC" if oldest else "DESC") + " LIMIT 1",
                     (cli_id, after),
                 ).fetchone()
             if row:
@@ -300,8 +311,11 @@ async def mac_inbox(wait: int = 0):
     while True:
         _set_state("mac_seen", time.time())
         with db() as con:
+            # Unbestätigt Herausgegebenes nach REDELIVER_SECONDS erneut ausliefern
             row = con.execute(
-                "SELECT id, session_id, text FROM messages WHERE delivered IS NULL ORDER BY id LIMIT 1"
+                "SELECT id, session_id, text FROM messages WHERE delivered IS NULL"
+                " OR (acked IS NULL AND delivered < ?) ORDER BY id LIMIT 1",
+                (time.time() - REDELIVER_SECONDS,),
             ).fetchone()
             if row:
                 con.execute("UPDATE messages SET delivered=? WHERE id=?", (time.time(), row["id"]))
@@ -309,6 +323,17 @@ async def mac_inbox(wait: int = 0):
         if time.time() >= deadline:
             return Response(status_code=204)
         await asyncio.sleep(0.5)
+
+
+REDELIVER_SECONDS = 60
+
+
+@app.post("/api/mac/inbox/{msg_id}/ack", dependencies=[Depends(require_mac)])
+def mac_inbox_ack(msg_id: int):
+    """Mac hat die Nachricht wirklich bekommen – erst dann gilt sie als zugestellt."""
+    with db() as con:
+        con.execute("UPDATE messages SET acked=? WHERE id=?", (time.time(), msg_id))
+    return {"ok": True}
 
 
 class MacReply(BaseModel):

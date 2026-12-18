@@ -352,25 +352,20 @@ class SessionListScreen(carContext: CarContext) : Screen(carContext) {
         if (id != recId) return
         if (text.isBlank()) { fail("Nicht verstanden, bitte nochmal sprechen."); return }
         post { phase = Phase.SENDING; invalidate() }
-        try {
-            val after = maxOf(
-                Hub.lastReply[s.id]?.id ?: 0,
-                runCatching { Hub.relay.status().sessions.firstOrNull { it.id == s.id }?.lastReplyId }.getOrNull() ?: s.lastReplyId,
-            )
-            Hub.sendWithRetry(s.id, text)
+        // Geht es gerade nicht raus, wartet die Nachricht und wird nachgesendet (Hub.deliver sagt das an)
+        val now = Hub.deliver(s.id, s.name, text, s.lastReplyId) { after ->
             Hub.markSent(s.id, text)
             Hub.log("Gesendet an ${s.name}")
-            post {
-                sent[s.id] = text to hhmm()
-                phase = Phase.NONE; target = null
-                invalidate()
-            }
-            // Antwort wird vorgelesen, sobald sie da ist – auch wenn gerade eine andere Sitzung dran ist
-            Hub.awaitReply(s.id, s.name, after, onReply = { r -> r?.let { previews[s.id] = it }; invalidate() })
-            KeepAliveService.start(carContext)
-        } catch (e: Exception) {
-            Hub.log("Senden fehlgeschlagen: $e")
-            fail("Keine Verbindung. Nachricht an ${s.name} nicht gesendet.")
+            post { sent[s.id] = text to hhmm(); invalidate() }
+            // Antwort wird vorgelesen, sobald sie da ist – auch wenn gerade eine andere Sitzung dran ist –,
+            // danach auch jede weitere Antwort dieser Sitzung
+            Hub.awaitReply(s.id, s.name, after, onReply = { r -> r?.let { previews[s.id] = it }; invalidate() }, followUp = true)
+        }
+        KeepAliveService.start(carContext)
+        post {
+            phase = Phase.NONE; target = null
+            invalidate()
+            if (!now) Beep.play(ToneGenerator.TONE_PROP_NACK, 200)
         }
     }
 

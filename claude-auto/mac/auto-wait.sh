@@ -45,6 +45,10 @@ while true; do
   BODY=$(printf '%s' "$RES" | sed '$d')
   if [ "$CODE" = "200" ]; then
     printf 'AUTO-NACHRICHT %s\n' "$BODY"
+    # Empfang bestätigen – ohne Bestätigung liefert das Relay die Nachricht nach 60 s erneut aus (Mouna 18.12.)
+    MID=$(printf '%s' "$BODY" | jq -r '.id // empty' 2>/dev/null)
+    [ -n "$MID" ] && curl -s -m 10 -o /dev/null -X POST -H "Authorization: Bearer $AUTO_MAC_TOKEN" \
+      "$AUTO_RELAY_URL/api/mac/inbox/$MID/ack"
     exit 0
   fi
   [ "$CODE" = "204" ] || sleep 5
