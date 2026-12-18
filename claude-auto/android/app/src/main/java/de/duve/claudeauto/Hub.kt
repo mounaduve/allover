@@ -241,7 +241,8 @@ object Hub {
             main.post {
                 speakWhenFree(
                     if (missing) "$name ist gerade nicht erreichbar. Deine Nachricht wartet und geht raus, sobald die Sitzung wieder da ist."
-                    else "Keine Verbindung. Deine Nachricht an $name wartet und geht raus, sobald es wieder geht."
+                    else "Keine Verbindung. Deine Nachricht an $name wartet und geht raus, sobald es wieder geht.",
+                    sessionId, null,
                 )
             }
             io.execute {
@@ -251,12 +252,12 @@ object Hub {
                     val a = afterNow()
                     if (runCatching { relay.send(sessionId, text) }.isFailure) continue
                     log("Nachgesendet an $name")
-                    if (gen == generation) main.post { speakWhenFree("Deine Nachricht an $name ist jetzt raus.") }
+                    if (gen == generation) main.post { speakWhenFree("Deine Nachricht an $name ist jetzt raus.", sessionId, null) }
                     onSent(a)
                     return@execute
                 }
                 log("Nachricht an $name nach zwei Stunden aufgegeben")
-                if (gen == generation) main.post { speakWhenFree("Deine Nachricht an $name konnte nicht zugestellt werden.") }
+                if (gen == generation) main.post { speakWhenFree("Deine Nachricht an $name konnte nicht zugestellt werden.", sessionId, null) }
             }
             return false
         }
